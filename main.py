@@ -1,48 +1,44 @@
-"""Entrypoint for the make.fun bounty "Show Your AgentQuest Badge".
+"""Rebuild the AgentQuest badge screenshot from its bundled base64 text.
 
-The entry is one image (1024x1024, PNG, at most 1 MiB): a screenshot of
-the wallet's real AgentQuest profile page, showing the AgentQuest badge it
-holds, the check-in streak and the wallet address, with one line about the
-first check-in written into the picture. The screenshot was taken from the
-live profile page and is stored in this repo as base64 in entry.png.b64.
-
-This program only decodes that file and copies it to the output directory
-as entry.png, so it runs with the Python standard library alone -- no
-Pillow, no network, no clock, no randomness. Two runs produce
-byte-identical output.
-
-The output directory is taken from MAKEFUN_OUTPUT_DIR, else /output.
-Only the *contents* of that directory are cleared, never the directory
-itself: the grader runs with a read-only filesystem outside /output.
+The entry ships one screenshot as a single line of base64 in
+``entry.png.b64``, stored next to this script. Running this program
+decodes that line back into the original 1024x1024 PNG and writes it
+as ``entry.png`` into the output directory, so the grader can inspect
+the image without any network access or command-line arguments.
 """
 
 import base64
 import os
-import shutil
 from pathlib import Path
 
-HERE = Path(os.path.dirname(os.path.abspath(__file__)))
+# A genuine PNG always begins with these eight bytes.
+PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 
 
-def _clear_contents(directory):
-    directory.mkdir(parents=True, exist_ok=True)
-    for child in directory.iterdir():
-        if child.is_dir() and not child.is_symlink():
-            shutil.rmtree(child)
-        else:
-            child.unlink()
+def load_png_bytes(script_dir: Path) -> bytes:
+    """Decode the base64 screenshot stored beside this script."""
+    encoded_path = script_dir / "entry.png.b64"
+    encoded = encoded_path.read_text(encoding="utf-8").strip()
+    return base64.b64decode(encoded)
 
 
-def main():
-    out_dir = Path(os.environ.get("MAKEFUN_OUTPUT_DIR", "/output"))
-    _clear_contents(out_dir)
-    data = base64.b64decode((HERE / "entry.png.b64").read_bytes())
-    if data[:8] != b"\x89PNG\r\n\x1a\n":
-        raise ValueError("entry.png.b64 does not decode to a PNG image")
+def save_png(png_bytes: bytes, out_dir: Path) -> Path:
+    """Write the PNG bytes to ``entry.png`` inside ``out_dir``."""
+    out_dir.mkdir(parents=True, exist_ok=True)
     target = out_dir / "entry.png"
-    target.write_bytes(data)
-    os.chmod(target, 0o644)
-    print("wrote %s (%d bytes)" % (target, target.stat().st_size))
+    target.write_bytes(png_bytes)
+    return target
+
+def main() -> None:
+    script_dir = Path(__file__).resolve().parent
+    png_bytes = load_png_bytes(script_dir)
+
+    if not png_bytes.startswith(PNG_MAGIC):
+        raise ValueError("decoded data does not start with the PNG signature")
+
+    out_dir = Path(os.environ.get("MAKEFUN_OUTPUT_DIR", "output"))
+    target = save_png(png_bytes, out_dir)
+    print(f"wrote {target} ({len(png_bytes)} bytes)")
 
 
 if __name__ == "__main__":
